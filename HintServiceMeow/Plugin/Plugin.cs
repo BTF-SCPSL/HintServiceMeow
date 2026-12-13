@@ -36,7 +36,7 @@
 
         public override Version Version => new(6, 0, 0);
 
-        public override Version RequiredExiledVersion => new(9, 6, 0);
+        public override Version RequiredExiledVersion => new(10, 0, 0);
 
         public override Exiled.API.Enums.PluginPriority Priority => Exiled.API.Enums.PluginPriority.Highest;
 #else

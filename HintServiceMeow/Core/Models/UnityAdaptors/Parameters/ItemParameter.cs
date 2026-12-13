@@ -2,6 +2,7 @@ namespace HintServiceMeow.Core.Models.UnityAdaptors.Parameters
 {
     using global::Hints;
     using HintServiceMeow.Core.Interface;
+    using InventorySystem.Items;
 
     public class ItemParameter : IParameter
     {

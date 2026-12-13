@@ -1,3 +1,5 @@
+> **SCP:SL 15.0 Public Beta · EXILED 10.0.0-beta1** — [Установка и сборка](README-RU.md) · [Релиз с DLL](https://github.com/BTF-SCPSL/HintServiceMeow/releases/tag/btf-6.0.0-beta.1-exiled10)
+
 ## Language / 语言 / Língua / Язык
 ### [English](Docs/English/README.md)
 ### [中文](Docs/SimplifiedChinese/README.md)

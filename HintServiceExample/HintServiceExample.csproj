@@ -18,12 +18,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Northwood.LabAPI" Version="1.0.2" IncludeAssets="compile" PrivateAssets="all" />
+    <Reference Include="LabApi" HintPath="..\Dependencies\LabApi.dll" />
+    <Reference Include="Exiled.API" HintPath="..\Dependencies\Exiled.API.dll" />
   </ItemGroup>
 
   <ItemGroup>
-    <Reference Include="Assembly-CSharp">
-      <HintPath>..\Dependencies\Assembly-CSharp.dll</HintPath>
+    <Reference Include="Northwood.SCPSL">
+      <HintPath>..\Dependencies\Northwood.SCPSL.dll</HintPath>
     </Reference>
     <Reference Include="UnityEngine.CoreModule" HintPath="..\Dependencies\UnityEngine.CoreModule.dll" Private="False" />
   </ItemGroup>

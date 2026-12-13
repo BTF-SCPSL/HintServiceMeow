@@ -911,7 +911,7 @@ namespace HintServiceMeow.Core.Utilities
                     return;
 
                 currentParserTask =
-                    ConcurrentTaskDispatcher.Instance.Enqueue(async () =>
+                    ConcurrentTaskDispatcher.Instance.Enqueue(() =>
                     {
                         try
                         {
@@ -966,10 +966,10 @@ namespace HintServiceMeow.Core.Utilities
 
                             updateScheduler.Resume(); // Resume action if parser or main thread dispatcher failed
 
-                            return Task.CompletedTask;
+                            return Task.FromResult(false);
                         }
 
-                        return Task.CompletedTask;
+                        return Task.FromResult(true);
                     });
             }
         }

@@ -21,7 +21,8 @@
 
   <ItemGroup>
     <PackageReference Include="MSTest" Version="3.10.0" />
-    <PackageReference Include="Northwood.LabAPI" Version="1.1.5" />
+    <Reference Include="LabApi" HintPath="..\Dependencies\LabApi.dll" />
+    <Reference Include="Exiled.API" HintPath="..\Dependencies\Exiled.API.dll" />
   </ItemGroup>
 
   <ItemGroup>
@@ -29,8 +30,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Reference Include="Assembly-CSharp">
-      <HintPath>..\Dependencies\Assembly-CSharp.dll</HintPath>
+    <Reference Include="Northwood.SCPSL">
+      <HintPath>..\Dependencies\Northwood.SCPSL.dll</HintPath>
     </Reference>
   </ItemGroup>
 </Project>

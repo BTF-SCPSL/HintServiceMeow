@@ -10,7 +10,9 @@
     <AssemblyName>HintServiceMeow</AssemblyName>
     <FileAlignment>512</FileAlignment>
     <Deterministic>true</Deterministic>
-    <Configurations>Debug;ExiledPublish;Release;Publish</Configurations>
+    <Configurations>Debug;ExiledPublish;Release</Configurations>
+    <InformationalVersion>6.0.0-beta.1+scpsl15.exiled10</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <EnforceCodeStyleInBuild>False</EnforceCodeStyleInBuild>
     <EnableNETAnalyzers>True</EnableNETAnalyzers>
     <AnalysisLevel>latest</AnalysisLevel>
@@ -25,29 +27,18 @@
     <Platforms>x64</Platforms>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'ExiledPublish|x64'">
-    <AssemblyName>HintServiceMeow-Exiled</AssemblyName>
-  </PropertyGroup>
-
   <ItemGroup>
-    <PackageReference Include="Northwood.LabAPI" Version="1.1.5" IncludeAssets="compile" PrivateAssets="all" />
-    <PackageReference Include="Lib.Harmony" Version="2.4.2" IncludeAssets="compile" PrivateAssets="all" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" IncludeAssets="compile" PrivateAssets="all" />
-    <PackageReference Include="StyleCop.Analyzers" Version="1.2.0-beta.507" IncludeAssets="All" PrivateAssets="All" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Reference Include="Assembly-CSharp">
-      <HintPath>..\Dependencies\Assembly-CSharp.dll</HintPath>
-    </Reference>
-    <Reference Include="Assembly-CSharp-firstpass">
-      <HintPath>..\Dependencies\Assembly-CSharp-firstpass.dll</HintPath>
-    </Reference>
+    <Reference Include="0Harmony" HintPath="..\Dependencies\0Harmony.dll" Private="False" />
     <Reference Include="CommandSystem.Core" HintPath="..\Dependencies\CommandSystem.Core.dll" Private="False" />
+    <Reference Include="DigitalDust" HintPath="..\Dependencies\DigitalDust.dll" Private="False" />
     <Reference Include="Exiled.API" HintPath="..\Dependencies\Exiled.API.dll" Private="False" />
     <Reference Include="Exiled.Events" HintPath="..\Dependencies\Exiled.Events.dll" Private="False" />
+    <Reference Include="LabApi" HintPath="..\Dependencies\LabApi.dll" Private="False" />
     <Reference Include="Mirror" HintPath="..\Dependencies\Mirror.dll" Private="False" />
+    <Reference Include="Northwood.SCPSL" HintPath="..\Dependencies\Northwood.SCPSL.dll" Private="False" />
+    <Reference Include="Northwood.Versioning" HintPath="..\Dependencies\Northwood.Versioning.dll" Private="False" />
     <Reference Include="UnityEngine.CoreModule" HintPath="..\Dependencies\UnityEngine.CoreModule.dll" Private="False" />
+    <Reference Include="YamlDotNet" HintPath="..\Dependencies\YamlDotNet.dll" Private="False" />
     <Reference Include="System.IO.Compression" Private="False" />
   </ItemGroup>
 
