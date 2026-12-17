@@ -11,7 +11,7 @@
     <FileAlignment>512</FileAlignment>
     <Deterministic>true</Deterministic>
     <Configurations>Debug;ExiledPublish;Release</Configurations>
-    <InformationalVersion>6.0.0-beta.1+scpsl15.exiled10</InformationalVersion>
+    <InformationalVersion>6.0.0-beta.1+scpsl15.exiled10.percentfix.aspect.1</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <EnforceCodeStyleInBuild>False</EnforceCodeStyleInBuild>
     <EnableNETAnalyzers>True</EnableNETAnalyzers>

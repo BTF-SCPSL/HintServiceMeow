@@ -3,8 +3,8 @@ namespace HintServiceMeow.Core.Models.UniryAdaptors
     using System.Collections.Generic;
     using System.ComponentModel;
     using HintServiceMeow.Core.Interface;
+    using HintServiceMeow.Core.Utilities.Tools;
     using MEC;
-    using UnityEngine;
 
     internal class ScpslScreenResolution : IScreenResolution
     {
@@ -12,10 +12,8 @@ namespace HintServiceMeow.Core.Models.UniryAdaptors
         private static readonly List<ScpslScreenResolution> Instances = new();
         private static CoroutineHandle coroutineHandle;
 
-        private static float yScreenEdge = 0;
         private readonly ReferenceHub? referenceHub;
-        private volatile float xScreenEdge;
-        private volatile float xyRatio;
+        private volatile float xyRatio = CoordinateTools.ReferenceRatio;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ScpslScreenResolution"/> class.
@@ -26,14 +24,10 @@ namespace HintServiceMeow.Core.Models.UniryAdaptors
         {
             lock (StaticStatusLock)
             {
-                if (yScreenEdge == 0)
-                {
-                    yScreenEdge = AspectRatioSync.YScreenEdge;
-                }
-
                 this.referenceHub = referenceHub;
-
-                _ = TryUpdate();
+                // AspectRatioSync starts at 1 before the first client report.
+                if (referenceHub.aspectRatioSync.AspectRatio > 1f)
+                    TryUpdate();
 
                 if (!coroutineHandle.IsRunning)
                 {
@@ -81,15 +75,12 @@ namespace HintServiceMeow.Core.Models.UniryAdaptors
 
         private bool TryUpdate()
         {
-            if (xScreenEdge != referenceHub!.aspectRatioSync.XScreenEdge)
-            {
-                xScreenEdge = referenceHub.aspectRatioSync.XScreenEdge;
-                xyRatio = Mathf.Tan(xScreenEdge * Mathf.Deg2Rad) / Mathf.Tan(yScreenEdge * Mathf.Deg2Rad);
+            float ratio = referenceHub!.aspectRatioSync.AspectRatio;
+            if (!(ratio >= 1f) || float.IsInfinity(ratio) || xyRatio == ratio)
+                return false;
 
-                return true;
-            }
-
-            return false;
+            xyRatio = ratio;
+            return true;
         }
     }
 }

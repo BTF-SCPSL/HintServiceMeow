@@ -15,7 +15,9 @@
     /// </summary>
     internal class CoordinateTools : ICoordinateTools
     {
-        private const float CanvasHalfWidth = 1200f;
+        // The 1200-wide text rect is centred on a canvas scaled to 1080 units high.
+        internal const float CanvasHalfWidth = 600f;
+        internal const float ReferenceRatio = 16f / 9f;
 
         private readonly IPool<RichTextParser> richTextParserPool;
 
@@ -23,7 +25,7 @@
             TextMeshStyle.Default,
             [],
             [],
-            ["a", "allcaps", "alpha", "b", "color", "font", "font-weight", "gradient", "i", "lowercase", "mark", "noparse", "s", "smallcaps", "style", "sub", "sup", "u", "uppercase", "link"],
+            ["a", "allcaps", "alpha", "b", "color", "font", "font-weight", "gradient", "i", "lowercase", "mark", "s", "smallcaps", "style", "sub", "sup", "u", "uppercase", "link"],
             true); // Tags that does not affect the size of the text, so they can be ignored when calculating text size.
 
         public CoordinateTools(IPool<RichTextParser>? richTextParserPool = null)
@@ -144,17 +146,16 @@
 
         public float GetEdgeOffset(float xyRatio, HintAlignment alignment)
         {
-            switch (alignment)
+            if (!(xyRatio >= 1f) || float.IsInfinity(xyRatio))
+                return 0;
+
+            float edge = xyRatio * 540f - CanvasHalfWidth;
+            return alignment switch
             {
-                case HintAlignment.Left:
-                    return -(xyRatio * 540) + 600;// (-(xyRatio - (4f / 3f)) * 240f / (4f / 9f)) - 120f; // 4/3 => 120, 16/9 => 360
-                case HintAlignment.Right:
-                    return 0; // Cannot push thorugh the right edge, otherwise the hint will be cut off by auto line-wrapping. So just align to the right edge.
-                case HintAlignment.Center:
-                    return 0;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(alignment), alignment, null);
-            }
+                HintAlignment.Left => -edge,
+                HintAlignment.Right => edge,
+                _ => 0f,
+            };
         }
 
         public float GetXCoordinateWithAlignment(Hint hint)

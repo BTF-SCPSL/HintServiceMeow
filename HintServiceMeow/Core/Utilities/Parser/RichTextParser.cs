@@ -22,6 +22,7 @@
         private object parserLock = new object();
 
         private TextSegmentStyle? charStyleCache;
+        private HintAlignment? lastTextAlignment;
         private LineStyle? lineStyleAutoWrappedCache;
         private LineStyle? lineStyleNonAutoWrappedCache;
 
@@ -131,7 +132,7 @@
             if (string.IsNullOrEmpty(value))
                 return false;
 
-            switch (value)
+            switch (value!.Trim('"').ToLowerInvariant())
             {
                 case "left":
                     alignment = HintAlignment.Left;
@@ -562,6 +563,11 @@
         private void HandleText(string text)
         {
             sb!.Append(text);
+            // A closing </align> before the newline changes the stack for the next
+            // run, but TMP justifies this line using its last visible run.
+            if (!string.IsNullOrWhiteSpace(text))
+                lastTextAlignment = currentStyle.Alignment.Count > 0
+                    ? currentStyle.Alignment.Peek() : defaultStyle.LineStyle.Alignment;
 
             if (charStyleCache == null)
             {
@@ -573,6 +579,11 @@
             {
                 totalWidthWithFontSize += FontTool.Instance.GetCharWidth(text[i], charStyleCache.FontSize);
             }
+
+            // The glyph table returns unscaled advances. Scale only percentage runs,
+            // before applying fixed character spacing and monospace overrides.
+            if (currentStyle.FontSize.Count > 0)
+                totalWidthWithFontSize *= currentStyle.FontSize.Peek().WidthScale;
 
             float actualWidth = charStyleCache.GetWidth(totalWidthWithFontSize, text.Length);
 
@@ -603,6 +614,7 @@
 
         private void Reset()
         {
+            lastTextAlignment = null;
             parameters.Clear();
             lineInfos.Clear();
             currentLineChars.Clear();
@@ -661,8 +673,15 @@
                     break;
 
                 case "size":
-                    if (TryParseToPixels(value, currentStyle.GetActualSize(defaultStyle.CharStyle.FontSize), defaultStyle.CharStyle.FontSize, out float? sizeVal))
-                        currentStyle.FontSize.Push(sizeVal!.Value);
+                    // TMP resolves percentages against the display, even inside another size tag.
+                    // Only em uses the currently active font size.
+                    float activeSize = currentStyle.GetActualSize(defaultStyle.CharStyle.FontSize);
+                    if (TryParseToMeasuredValue(value, out var size)
+                        && size.TryGetPixels(activeSize, FontTool.BaseFontSize, out float? sizeVal))
+                    {
+                        float widthScale = size.Unit == MeasureUnit.Percentage ? size.Value / 100f : 1f;
+                        currentStyle.FontSize.Push((sizeVal!.Value, widthScale));
+                    }
                     ClearCharStyleCache();
                     break;
 
@@ -1080,7 +1099,15 @@
                 lineStyle = lineStyleNonAutoWrappedCache;
             }
 
+            if (lastTextAlignment.HasValue && lastTextAlignment.Value != lineStyle.Alignment)
+            {
+                // Never mutate a style shared by other lines in the cache.
+                lineStyle = new LineStyle(lastTextAlignment.Value, lineStyle.LineHeight, lineStyle.Indent,
+                    lineStyle.MarginLeft, lineStyle.MarginRight, lineStyle.MaxWidth);
+            }
+
             lineInfos.Add(new LineInfo(currentLineChars.ToArray(), lineStyle, sb!.ToString()));
+            lastTextAlignment = null;
 
             currentLineChars.Clear();
             sb.Clear();
@@ -1196,7 +1223,7 @@
 
             public int Strikethrough { get; set; } = 0;
 
-            public Stack<float> FontSize { get; set; } = new(8);
+            public Stack<(float Pixels, float WidthScale)> FontSize { get; } = new(8);
 
             public bool Smallcap { get; set; }
 
@@ -1262,14 +1289,14 @@
             public float GetActualSize(float defaultSize)
             {
                 if (FontSize.Count > 0)
-                    return FontSize.Peek();
+                    return FontSize.Peek().Pixels;
                 else
                     return defaultSize;
             }
 
             public TextSegmentStyle GetCharStyle(TextMeshStyle defaultStyle)
             {
-                float currentFontSize = FontSize.Count > 0 ? FontSize.Peek() : defaultStyle.CharStyle.FontSize;
+                float currentFontSize = GetActualSize(defaultStyle.CharStyle.FontSize);
                 Color currentColor = Color.Count > 0 ? Color.Peek() : defaultStyle.CharStyle.Color;
                 float? charSpace = CharSpace ?? defaultStyle.CharStyle.CharSpace;
                 float? monoSpace = Monospace ?? defaultStyle.CharStyle.Monospace;

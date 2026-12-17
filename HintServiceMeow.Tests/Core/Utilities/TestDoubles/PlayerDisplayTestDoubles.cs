@@ -247,9 +247,15 @@ namespace HintServiceMeow.Tests.Core.Utilities.TestDoubles
 
     internal sealed class TestScreenResolution : IScreenResolution
     {
-        public float XyRatio { get; } = 16f / 9f;
+        public float XyRatio { get; private set; } = 16f / 9f;
 
-        public event PropertyChangedEventHandler PropertyChanged;
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public void Resize(float ratio)
+        {
+            XyRatio = ratio;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(XyRatio)));
+        }
     }
 
     /// <summary>

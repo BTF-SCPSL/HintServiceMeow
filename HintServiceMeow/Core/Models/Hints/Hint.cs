@@ -376,7 +376,8 @@ namespace HintServiceMeow.Core.Models.Hints
             */
             this.alignment = HintAlignment.Center;
             this.yCoordinateAlign = HintVerticalAlign.Bottom;
-            this.ResolutionOption = ResolutionOption.None;
+            // Keep the source ResolutionOption. X is still in the plugin's coordinate
+            // system; each line gets its own screen offset during layout.
         }
     }
 }

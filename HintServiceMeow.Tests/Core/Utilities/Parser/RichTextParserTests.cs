@@ -705,15 +705,32 @@ public class RichTextParserTests
     }
 
     [TestMethod]
-    public void ParseText_SizeInPercent_SegmentFontSizeIsPercentOfDefault()
+    [DataRow(1f)]
+    [DataRow(20f)]
+    [DataRow(40f)]
+    public void ParseText_PercentageSizeUsesDisplayFontAndRestoresOuterSize(float hintSize)
     {
-        float def = TextMeshStyle.Default.CharStyle.FontSize;
-        const string input = "<size=200%>text</size>";
-        var result = NewParser().ParseText(input, DefaultSetting());
-        float fs = SegStyle(result).FontSize;
+        var settings = DefaultSetting();
+        settings.DefaultStyle.CharStyle.FontSize = hintSize;
+        const string input = "<size=12px>A<size=200%>B<size=50%>C</size>D</size>E</size>F<size=2em>G</size>";
+        var result = NewParser().ParseText(input, settings);
+        float[] expected = [12f, 69.4f, 17.35f, 69.4f, 12f, hintSize, 2 * hintSize];
+        var segments = result.LineInfos[0].CharacterInfos;
+        Assert.AreEqual(expected.Length, segments.Length);
+        for (int i = 0; i < segments.Length; i++)
+            Assert.AreEqual(expected[i], segments[i].Style.FontSize, 0.001f, $"Segment {i}");
+        Assert.AreEqual(input, result.LineInfos[0].CleanText);
+    }
 
-        Assert.AreEqual(def * 2f, fs, 0.001f,
-            $"Input: \"{input}\"\nExpected FontSize={def * 2f} (200% of {def}), got {fs}." + Dump(result));
+    [TestMethod]
+    public void ParseText_PercentageWidthsScaleGlyphsAndPreserveFixedSpacing()
+    {
+        const string input = "<cspace=2><size=100%>W<size=50%>W</size>W</size></cspace><mspace=15><size=50%>W</size></mspace>";
+        var segments = NewParser().ParseText(input, DefaultSetting()).LineInfos[0].CharacterInfos;
+        Assert.AreEqual(4, segments.Length);
+        Assert.AreEqual((segments[0].Width - 2) / 2 + 2, segments[1].Width, 0.001f);
+        Assert.AreEqual(segments[0].Width, segments[2].Width, 0.001f);
+        Assert.AreEqual(15f, segments[3].Width, 0.001f);
     }
 
     [TestMethod]

@@ -36,7 +36,9 @@ namespace HintServiceMeow.Core.Utilities.Tools
         /// <param name="message">The debug message to log.</param>
         public void Debug(object message)
         {
-            LabApi.Features.Console.Logger.Debug(message.ToString(), Plugin.Plugin.Instance.Config.Debug);
+            // Screen tracking may start before the loader has supplied a plugin configuration.
+            if (Plugin.Plugin.Instance?.Config?.Debug == true)
+                LabApi.Features.Console.Logger.Debug(message.ToString(), true);
         }
     }
 }

@@ -15,7 +15,8 @@
     /// </summary>
     internal class FontTool : IFontTool
     {
-        private const float BaseFontSize = 34.7f;
+        // Original TextMeshProUGUI font size on the SCP:SL 15 Hint Display.
+        internal const float BaseFontSize = 34.7f;
         private const float DefaultFontWidth = 67.81861f;
 
         private static readonly ConcurrentDictionary<char, float> ChWidth = new();

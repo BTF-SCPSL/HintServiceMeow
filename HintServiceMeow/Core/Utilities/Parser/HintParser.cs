@@ -2,6 +2,7 @@
 {
     using System;
     using System.Collections.Generic;
+    using System.Globalization;
     using System.Text;
     using HintServiceMeow.Core.Enum;
     using HintServiceMeow.Core.Interface;
@@ -31,6 +32,7 @@
         private readonly List<Hint> rentedHints = new List<Hint>(128);
 
         // For ParseToMessage method
+        private readonly Dictionary<Guid, RichTextParserResult> parsedHints = new();
         private readonly List<TextArea> dynamicHintColliders = new(128);
         private readonly List<Hint> orderedHintGroups = new(128); // Use Null to seperate groups
         private readonly List<HintSortData> sortBuffer = new(128);
@@ -54,7 +56,7 @@
             TextMeshStyle.Default,
             Array.Empty<Tuple<string, IParameter>>(),
             ["line-height"],
-            ["a", "allcaps", "alpha", "b", "color", "font", "font-weight", "gradient", "i", "lowercase", "mark", "noparse", "s", "smallcaps", "style", "u", "uppercase", "link"],
+            ["a", "allcaps", "alpha", "b", "color", "font", "font-weight", "gradient", "i", "lowercase", "mark", "s", "smallcaps", "style", "u", "uppercase", "link"],
             true); // Tags that does not affect the size of the text are ignored.
 
         /// <summary>
@@ -86,6 +88,20 @@
         /// <returns>A <see cref="HintParserResult"/> containing the rendered message and parameters.</returns>
         public HintParserResult ParseToMessage(HintParserArgument arg)
         {
+            StringBuilder messageBuilder = stringBuilderPool.Rent();
+            try
+            {
+                return BuildMessage(arg, messageBuilder);
+            }
+            finally
+            {
+                Clear();
+                stringBuilderPool.Return(messageBuilder);
+            }
+        }
+
+        private HintParserResult BuildMessage(HintParserArgument arg, StringBuilder messageBuilder)
+        {
             IReadOnlyList<IReadOnlyList<AbstractHint>> allGroups = arg.Collection.AllGroups;
 
             Logger.Instance.Debug($"[HintParser] Start parsing hints. Total groups: {allGroups.Count}. Screen Ratio (X/Y): {arg.ScreenXyRatio}.");
@@ -95,7 +111,12 @@
                 for (int j = 0; j < allGroups[i].Count; j++)
                 {
                     if (allGroups[i][j] is Hint { Hide: false } hint && !string.IsNullOrEmpty(hint.Content.GetText()))
-                        dynamicHintColliders.Add(ParseToArea(hint, arg.ScreenXyRatio));
+                    {
+                        var parsed = ParseLines(hint, hint.Alignment);
+                        parsedHints[hint.Guid] = parsed;
+                        var areas = MeasureLines(hint, parsed, arg.ScreenXyRatio);
+                        Reserve(areas, hint.XCoordinate, coordinateTool.GetYCoordinate(hint, HintVerticalAlign.Bottom));
+                    }
                 }
             }
 
@@ -129,7 +150,6 @@
                     if (handledDH is null)
                         continue;
 
-                    dynamicHintColliders.Add(ParseToArea(handledDH, arg.ScreenXyRatio));
                     orderedHints.Add(handledDH);
                 }
 
@@ -154,8 +174,6 @@
                 sortBuffer.Clear();
             }
 
-            StringBuilder messageBuilder = stringBuilderPool.Rent();
-
             messageBuilder.AppendLine(PlaceholderTop); // Place Holder
 
             for (int i = 0; i < orderedHintGroups.Count; i++)
@@ -171,165 +189,181 @@
 
             messageBuilder.AppendLine(PlaceholderBottom); // Place Holder
 
-            // Create result
-            HintParserResult result = new HintParserResult(messageBuilder.ToString(), hintParameters.ToArray());
-
-            // Clear buffer
-            stringBuilderPool.Return(messageBuilder);
-            Clear();
-
-            return result;
+            return new HintParserResult(messageBuilder.ToString(), hintParameters.ToArray());
         }
 
-        private float GetActualX(float rawX, float xyRatio, HintAlignment align, ResolutionOption option)
+        private RichTextParserResult ParseLines(AbstractHint hint, HintAlignment alignment)
         {
-            switch (option)
+            RichTextParser parser = richTextParserPool.Rent();
+            try
             {
-                case ResolutionOption.None:
-                    return rawX;
-                case ResolutionOption.Offset:
-                    return rawX + coordinateTool.GetEdgeOffset(xyRatio, align);
-                default:
-                    throw new NotImplementedException();
+                settingTemplate.Parameters = hint.Parameters.ToArray();
+                settingTemplate.DefaultStyle.CharStyle.FontSize = hint.FontSize;
+                settingTemplate.DefaultStyle.LineStyle.Alignment = alignment;
+                return parser.ParseText(hint.Content.GetText() ?? string.Empty, settingTemplate);
+            }
+            finally
+            {
+                richTextParserPool.Return(parser);
+            }
+        }
+
+        private float LineOffset(AbstractHint hint, HintAlignment alignment, float ratio)
+        {
+            if (hint.ResolutionOption != ResolutionOption.Offset || !(ratio >= 1f) || float.IsInfinity(ratio))
+                return 0;
+
+            float offset = coordinateTool.GetEdgeOffset(ratio, alignment);
+            // Hint.Alignment uses an inset from the edge. Inline alignment in a centred
+            // hint (including DynamicHint) already includes the reference offset in X.
+            if (hint is not Hint fixedHint || fixedHint.Alignment == HintAlignment.Center)
+                offset -= coordinateTool.GetEdgeOffset(CoordinateTools.ReferenceRatio, alignment);
+
+            return offset;
+        }
+
+        // Store one rectangle per row relative to the plugin's unmodified anchor.
+        // A mixed left/right hint must not reserve the empty space between rows.
+        private readonly struct Row(TextArea bounds, float xScale)
+        {
+            public TextArea At(float x, float y) => new()
+            {
+                Left = bounds.Left + x * xScale,
+                Right = bounds.Right + x * xScale,
+                Top = bounds.Top + y,
+                Bottom = bounds.Bottom + y,
+            };
+        }
+
+        private Row[] MeasureLines(AbstractHint hint, RichTextParserResult parsed, float ratio)
+        {
+            var lines = parsed.LineInfos;
+            var rows = new Row[lines.Length];
+            float bottom = 0;
+            float spacing = hint.LineHeight;
+            for (int i = lines.Length - 1; i >= 0; i--)
+            {
+                var line = lines[i];
+                float width = line.Width;
+                float height = line.Height;
+                var alignment = line.Style.Alignment;
+                float offset = LineOffset(hint, alignment, ratio);
+                // TMP subtracts half the advance for centred text and the full
+                // advance for right justification. A fixed right line ignores pos.
+                float left = alignment switch
+                {
+                    HintAlignment.Left => -CoordinateTools.CanvasHalfWidth + offset,
+                    HintAlignment.Right => CoordinateTools.CanvasHalfWidth + offset - width,
+                    _ => -width / 2,
+                };
+                float scale = alignment switch
+                {
+                    HintAlignment.Center => 0.5f,
+                    HintAlignment.Right when hint.ResolutionOption == ResolutionOption.None => 0f,
+                    _ => 1f,
+                };
+                rows[i] = new Row(new TextArea
+                {
+                    Left = left, Right = left + width, Top = bottom - height, Bottom = bottom,
+                }, scale);
+                bottom -= height + spacing;
+            }
+            return rows;
+        }
+
+        private void Reserve(Row[] rows, float x, float y)
+        {
+            foreach (var row in rows)
+            {
+                TextArea area = row.At(x, y);
+                if (area.Right > area.Left && area.Bottom > area.Top)
+                    dynamicHintColliders.Add(area);
             }
         }
 
         private Hint? ParseToHint(DynamicHint dynamicHint, IList<TextArea> colliders, float xyRatio)
         {
-            float dhWidth = coordinateTool.GetTextWidth(dynamicHint);
-            float dhHeight = coordinateTool.GetTextHeight(dynamicHint);
+            var parsed = ParseLines(dynamicHint, HintAlignment.Center);
+            var rows = MeasureLines(dynamicHint, parsed, xyRatio);
+            var target = (x: dynamicHint.TargetX, y: dynamicHint.TargetY);
+            float left = dynamicHint.LeftMargin, right = dynamicHint.RightMargin;
+            float top = dynamicHint.TopMargin, bottom = dynamicHint.BottomMargin;
+            bool anchored = dynamicHint.ResolutionOption == ResolutionOption.Offset
+                && Array.Exists(parsed.LineInfos, l => l.Style.Alignment is HintAlignment.Left or HintAlignment.Right);
 
-            // Check target position before checking the cache
-            float actualTargetX = GetActualX(dynamicHint.TargetX, xyRatio, HintAlignment.Center, dynamicHint.ResolutionOption);
-            ValueTuple<float, float> targetCoordinate = (actualTargetX, dynamicHint.TargetY);
-            TextArea targetArea = DynamicHintToArea(targetCoordinate);
-
-            bool targetAreaAvailable = true;
-
-            for (int i = 0; i < colliders.Count; i++)
+            bool Available((float x, float y) position)
             {
-                if (targetArea.HasIntersection(colliders[i]))
+                foreach (var row in rows)
                 {
-                    targetAreaAvailable = false;
-                    break;
+                    TextArea area = row.At(position.x, position.y);
+                    if (area.Right <= area.Left || area.Bottom <= area.Top)
+                        continue;
+                    area.Left -= left;
+                    area.Right += right;
+                    area.Top -= top;
+                    area.Bottom += bottom;
+                    for (int i = 0; i < colliders.Count; i++)
+                        if (area.HasIntersection(colliders[i]))
+                            return false;
                 }
+                return true;
             }
 
-            if (targetAreaAvailable)
+            Hint Place((float x, float y) position)
             {
-                // Clear previous cached position since the target position is usable again
-                dynamicHintPositionCache.TryRemove(dynamicHint.Guid, out _);
-
                 Hint hint = hintPool.Rent();
                 rentedHints.Add(hint);
-                hint.GetFromDynamicHint(dynamicHint, actualTargetX, dynamicHint.TargetY);
+                hint.GetFromDynamicHint(dynamicHint, position.x, position.y);
+                parsedHints[hint.Guid] = parsed;
+                Reserve(rows, position.x, position.y);
                 return hint;
             }
 
-            targetAreaAvailable = true;
-            if (dynamicHintPositionCache.TryGet(dynamicHint.Guid, out ValueTuple<float, float> cachedPosition))
+            if (Available(target))
             {
-                TextArea dhArea = DynamicHintToArea(cachedPosition);
-
-                for (int i = 0; i < colliders.Count; i++)
-                {
-                    if (dhArea.HasIntersection(colliders[i]))
-                    {
-                        targetAreaAvailable = false;
-                        break;
-                    }
-                }
-
-                if (targetAreaAvailable)
-                {
-                    Hint hint = hintPool.Rent();
-                    rentedHints.Add(hint);
-                    hint.GetFromDynamicHint(dynamicHint, cachedPosition.Item1, cachedPosition.Item2);
-                    return hint;
-                }
+                dynamicHintPositionCache.TryRemove(dynamicHint.Guid, out _);
+                return Place(target);
             }
 
-            // If there's no cached position or cached position is not usable, then find new position
+            // The cache contains raw coordinates. Recheck the current screen's
+            // line rectangles and boundaries even when the hint ID is unchanged.
+            if (dynamicHintPositionCache.TryGet(dynamicHint.Guid, out var cached)
+                && (anchored ? cached.Item1 == target.x :
+                    cached.Item1 >= dynamicHint.LeftBoundary && cached.Item1 <= dynamicHint.RightBoundary)
+                && cached.Item2 >= dynamicHint.TopBoundary && cached.Item2 <= dynamicHint.BottomBoundary
+                && Available(cached))
+                return Place(cached);
+
             queue.Clear();
             visited.Clear();
-
-            queue.Enqueue(targetCoordinate);
-
-            while (queue.TryDequeue(out ValueTuple<float, float> tuple))
+            queue.Enqueue(target);
+            while (queue.TryDequeue(out var position))
             {
-                // The tuple represent bottom center coordinate, Item 1: x, Item 2: y
-                if (!visited.Add(tuple))
+                if (!visited.Add(position))
                     continue;
 
-                TextArea dhArea = DynamicHintToArea(tuple);
-
-                targetAreaAvailable = true;
-                for (int i = 0; i < colliders.Count; i++)
+                if (Available(position))
                 {
-                    if (dhArea.HasIntersection(colliders[i]))
-                    {
-                        targetAreaAvailable = false;
-                        break;
-                    }
+                    dynamicHintPositionCache.Add(dynamicHint.Guid, position);
+                    return Place(position);
                 }
 
-                if (targetAreaAvailable)
-                {
-                    dynamicHintPositionCache.Add(dynamicHint.Guid, tuple);
+                var (x, y) = position;
+                if (y + 10 <= dynamicHint.BottomBoundary)
+                    queue.Enqueue((x, y + 10));
+                if (y - 10 >= dynamicHint.TopBoundary)
+                    queue.Enqueue((x, y - 10));
 
-                    Hint hint = hintPool.Rent();
-                    rentedHints.Add(hint);
-                    hint.GetFromDynamicHint(dynamicHint, tuple.Item1, tuple.Item2);
-                    return hint;
-                }
-
-                if (tuple.Item2 < dynamicHint.BottomBoundary)
-                    queue.Enqueue((tuple.Item1, tuple.Item2 + 10));
-                if (tuple.Item2 > dynamicHint.TopBoundary)
-                    queue.Enqueue((tuple.Item1, tuple.Item2 - 10));
-                if (tuple.Item1 < dynamicHint.RightBoundary)
-                    queue.Enqueue((tuple.Item1 + 50, tuple.Item2));
-                if (tuple.Item1 > dynamicHint.LeftBoundary)
-                    queue.Enqueue((tuple.Item1 - 50, tuple.Item2));
+                // Lateral moves would change the requested edge inset.
+                if (anchored)
+                    continue;
+                if (x + 50 <= dynamicHint.RightBoundary)
+                    queue.Enqueue((x + 50, y));
+                if (x - 50 >= dynamicHint.LeftBoundary)
+                    queue.Enqueue((x - 50, y));
             }
 
-            // Failed to find a position, return according to DynamicHintStrategy
-            if (dynamicHint.Strategy == DynamicHintStrategy.StayInPosition)
-            {
-                Hint hint = hintPool.Rent();
-                rentedHints.Add(hint);
-                hint.GetFromDynamicHint(dynamicHint, actualTargetX, dynamicHint.TargetY);
-                return hint;
-            }
-
-            // DynamicHintStrategy.Hide
-            return null;
-
-            TextArea DynamicHintToArea(ValueTuple<float, float> tuple) =>
-                new()
-                {
-                    Left = tuple.Item1 - (dhWidth / 2) - dynamicHint.LeftMargin,
-                    Right = tuple.Item1 + (dhWidth / 2) + dynamicHint.RightMargin,
-                    Top = tuple.Item2 - dhHeight - dynamicHint.TopMargin,
-                    Bottom = tuple.Item2 + dynamicHint.BottomMargin,
-                };
-        }
-
-        private TextArea ParseToArea(Hint hint, float xyRatio)
-        {
-            float xCoordinate = GetActualX(coordinateTool.GetXCoordinateWithAlignment(hint), xyRatio, hint.Alignment, hint.ResolutionOption);
-            float yCoordinate = coordinateTool.GetYCoordinate(hint, HintVerticalAlign.Bottom);
-
-            float width = coordinateTool.GetTextWidth(hint);
-            float height = coordinateTool.GetTextHeight(hint);
-
-            return new TextArea
-            {
-                Top = yCoordinate - height,
-                Bottom = yCoordinate,
-                Left = xCoordinate - (width / 2),
-                Right = xCoordinate + (width / 2),
-            };
+            return dynamicHint.Strategy == DynamicHintStrategy.StayInPosition ? Place(target) : null;
         }
 
         private float GetVOffset(Hint hint, HintVerticalAlign align)
@@ -352,18 +386,14 @@
 
         private void ParseToRichText(Hint hint, StringBuilder messageBuilder, float xyRatio)
         {
-            // Parse into line infos
-            RichTextParser parser = richTextParserPool.Rent();
-            settingTemplate.Parameters = hint.Parameters.ToArray();
-            settingTemplate.DefaultStyle.CharStyle.FontSize = hint.FontSize;
-            settingTemplate.DefaultStyle.LineStyle.Alignment = hint.Alignment;
-            RichTextParserResult result = parser.ParseText(hint.Content.GetText() ?? string.Empty, settingTemplate);
-            richTextParserPool.Return(parser);
+            // Use the very same text and per-line style that were checked for collisions.
+            if (!parsedHints.TryGetValue(hint.Guid, out var result))
+                result = ParseLines(hint, hint.Alignment);
 
             // Offset parameter index
             parameterIndex += result.ParameterIndex;
 
-            // Add pamameters used in hint content to the list
+            // Add parameters used in hint content to the list
             hintParameters.AddRange(result.Parameters);
 
             if (result.LineInfos.Length == 0)
@@ -396,13 +426,21 @@
                 if (string.IsNullOrEmpty(result.LineInfos[i].CleanText))
                     continue;
 
-                // X coordinate
-                float actualXCoordinate = GetActualX(hint.XCoordinate, xyRatio, hint.Alignment, hint.ResolutionOption);
+                var line = result.LineInfos[i];
+                float offset = LineOffset(hint, line.Style.Alignment, xyRatio);
+                bool alignRight = hint.ResolutionOption == ResolutionOption.Offset
+                    && line.Style.Alignment == HintAlignment.Right && line.CharacterInfos.Length > 0;
+
                 messageBuilder.Append("<pos=");
-                if (!coordinateTransitionStateAdded)// Only add transition state for the first line
-                    hint.XCoordinateTransitionState = AddTransition(messageBuilder, hint.CurrentXCoordinate, actualXCoordinate, hint.XCoordinateTransition, hint.XCoordinateTransitionState);
+                if (alignRight)
+                {
+                    // Allow room for a positive trailing space on narrower screens.
+                    // TMP cancels this leading position during right justification.
+                    float lead = Math.Min(0f, hint.XCoordinate + offset);
+                    messageBuilder.Append(lead.ToString(formatString, CultureInfo.InvariantCulture));
+                }
                 else
-                    AddTransition(messageBuilder, hint.CurrentXCoordinate, actualXCoordinate, hint.XCoordinateTransition, hint.XCoordinateTransitionState);
+                    AppendHorizontalPosition(offset, 1);
                 messageBuilder.Append('>');
 
                 messageBuilder.Append("<line-height=0>"); // Make sure each line will not affect each other's position
@@ -415,9 +453,18 @@
                     AddTransition(messageBuilder, fromVOffset, vOffset, hint.YCoordinateTransition, hint.VOffsetTransitionState);
                 messageBuilder.Append('>');
 
-                coordinateTransitionStateAdded = true;
+                messageBuilder.Append(line.CleanText);
 
-                messageBuilder.Append(result.LineInfos[i].CleanText); // Content
+                if (alignRight && (hint.XCoordinate + offset != 0 || hint.XCoordinateTransition != null))
+                {
+                    // TMP right justification cancels a leading <pos>. Shift the
+                    // last advance instead, without reducing space for the text.
+                    // A zero-size glyph records the advance even after </align>.
+                    messageBuilder.Append("<align=right><space=");
+                    AppendHorizontalPosition(offset, -1);
+                    messageBuilder.Append("><size=0>.</size></align>");
+                }
+                coordinateTransitionStateAdded = true;
 
                 messageBuilder.Append("</voffset>"); // End Y coordinate
 
@@ -428,6 +475,14 @@
             if (hint.Alignment != HintAlignment.Center)
                 messageBuilder.Append("</align>");
             messageBuilder.Append("</size>");
+
+            void AppendHorizontalPosition(float offset, float direction)
+            {
+                var state = AddTransition(messageBuilder, hint.CurrentXCoordinate, hint.XCoordinate,
+                    hint.XCoordinateTransition, hint.XCoordinateTransitionState, offset, direction);
+                if (!coordinateTransitionStateAdded)
+                    hint.XCoordinateTransitionState = state;
+            }
         }
 
         private void Clear()
@@ -438,7 +493,11 @@
                 hintPool.Return(rentedHints[i]);
             }
 
+            parsedHints.Clear();
             rentedHints.Clear();
+            sortBuffer.Clear();
+            orderedHints.Clear();
+            dynamicHints.Clear();
             orderedHintGroups.Clear();
             dynamicHintColliders.Clear();
             parameterIndex = 0;
@@ -450,12 +509,13 @@
             float from,
             float to,
             Transition? transition,
-            TransitionState? transitionState)
+            TransitionState? transitionState,
+            float offset = 0, float direction = 1)
         {
             // If there's no transition, just return the target value
             if (transition is null)
             {
-                sb.Append(to.ToString(formatString));
+                sb.Append(((to + offset) * direction).ToString(formatString, CultureInfo.InvariantCulture));
                 return null;
             }
 
@@ -470,7 +530,9 @@
             }
 
             // If target value is different, start a new transition from current value.
-            IAnimationCurve curve = transition.GetCurve(from, to);
+            // Keep the shared transition state in plugin coordinates. Transform
+            // only the generated curve, independently for each line and player.
+            IAnimationCurve curve = transition.GetCurve((from + offset) * direction, (to + offset) * direction);
             sb.Append('{').Append(parameterIndex).Append('}');
             parameterIndex++;
             hintParameters.Add(new AnimationParameter(startTime, curve, formatString, useIntegral));

@@ -60,6 +60,7 @@ namespace HintServiceMeow.Core.Models.Hints
                 id = hint.id;
                 syncSpeed = hint.syncSpeed;
                 fontSize = hint.fontSize;
+                resolutionOption = hint.resolutionOption;
                 lineHeight = hint.lineHeight;
                 content = hint.content;
                 hide = hint.hide;

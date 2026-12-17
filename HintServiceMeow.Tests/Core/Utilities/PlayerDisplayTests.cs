@@ -392,6 +392,35 @@ namespace HintServiceMeow.Tests.Core.Utilities
         }
 
         [TestMethod]
+        public void ResolutionChange_SchedulesRefreshAndRoutesEachLayoutToItsOwnOutput()
+        {
+            TestDisplayOutput first = new(), second = new();
+            var screen = (TestScreenResolution)second.ScreenResolution;
+            screen.Resize(4f / 3);
+            TestTaskScheduler clock = new();
+            using PlayerDisplay hud = new(
+                new TestPlayerContext { IsStillValid = false },
+                updateScheduler: clock, adaptor: new TestCompatibilityAdaptor(),
+                hintParser: new HintServiceMeow.Core.Utilities.Parser.HintParser(),
+                coroutineRunner: new TestCoroutineRunner(), dispatcher: new TestMainThreadDispatcher(),
+                displayOutputs: new[] { first, second });
+            hud.AddHint(new DynamicHint { Text = "<align=left>HUD</align>", TargetX = -355 });
+
+            clock.TriggerScheduledCallback();
+            AssertEventually(() => !clock.IsPaused && second.Calls.Count == 1, 3000, "First render");
+            StringAssert.Contains(first.Calls.Single().Content, "<pos=-355.0>");
+            StringAssert.Contains(second.Calls.Single().Content, "<pos=-115.0>");
+
+            int before = clock.Invokes.Count;
+            screen.Resize(16f / 10);
+            Assert.IsTrue(clock.Invokes.Count > before);
+            clock.TriggerScheduledCallback();
+            AssertEventually(() => !clock.IsPaused && second.Calls.Count == 2, 3000, "Resize");
+            StringAssert.Contains(first.Calls[1].Content, "<pos=-355.0>");
+            StringAssert.Contains(second.Calls[1].Content, "<pos=-259.0>");
+        }
+
+        [TestMethod]
         public void SchedulerCallback_WhenPipelineSuccess_PausesParseSendsAndResumes()
         {
             // Arrange
